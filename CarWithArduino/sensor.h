@@ -9,24 +9,18 @@ struct SensorPins {
     int echo;
 };
 
-// Function prototype
-float readUltrasonicDistance(SensorPins *sensor);
+constexpr unsigned long kEchoTimeoutUs = 25000;
 
 // Function to read distance from the ultrasonic sensor
-float readUltrasonicDistance(SensorPins *sensor) {
-    float duration, distance;
-
-    pinMode(sensor->trig, OUTPUT);
+inline float readUltrasonicDistance(const SensorPins *sensor) {
     digitalWrite(sensor->trig, LOW);
     delayMicroseconds(2);
     digitalWrite(sensor->trig, HIGH);
     delayMicroseconds(10);
     digitalWrite(sensor->trig, LOW);
 
-    pinMode(sensor->echo, INPUT);
-    duration = pulseIn(sensor->echo, HIGH);
-    distance = duration / 2 * 0.0344;
-    return distance;
+    const unsigned long duration = pulseIn(sensor->echo, HIGH, kEchoTimeoutUs);
+    return duration * 0.0172f;
 }
 
 #endif // SENSOR_H

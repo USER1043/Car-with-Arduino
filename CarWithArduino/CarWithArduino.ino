@@ -6,9 +6,12 @@
 MotorPins motorPins;
 SensorPins sensorPins;
 
-// Initialize command and variables
+constexpr float kObstacleDistanceCm = 50.0f;
+constexpr unsigned long kRangeIntervalMs = 60;
+
 char cmd = 'S';
-float distance;
+bool frontBlocked = true;
+unsigned long lastRangeMs;
 
 void setup()
 {
@@ -32,49 +35,71 @@ void setup()
     pinMode(sensorPins.trig, OUTPUT);
     pinMode(sensorPins.echo, INPUT);
 
+    move('S', &motorPins);
+    cmd = 'S';
+    frontBlocked = true;
+    lastRangeMs = millis() - kRangeIntervalMs;
     Serial.begin(9600); // Initialize serial communication
 }
 
 void loop()
 {
+    const unsigned long now = millis();
+    if (now - lastRangeMs >= kRangeIntervalMs)
+    {
+        lastRangeMs = now;
+        // pulseIn returns zero when no echo arrives.
+        frontBlocked = readUltrasonicDistance(&sensorPins) <= kObstacleDistanceCm;
+        if (frontBlocked && cmd != 'B')
+        {
+            cmd = 'S';
+            move(cmd, &motorPins);
+        }
+    }
+
     if (Serial.available() > 0)
     {
-        cmd = Serial.read();
-        Serial.println(cmd);
+        const char incoming = Serial.read();
+        Serial.println(incoming);
+        if (frontBlocked && incoming != 'S' && incoming != 'B')
+        {
+            return;
+        }
+        cmd = incoming;
 
         if (cmd == '1')
         {
             char path1[] = {'F', 'R', 'F', 'R', 'F', 'R', 'F', 'S'};
-            for (int i = 0; i < sizeof(path1); i++)
+            for (char direction : path1)
             {
-                move(path1[i], &motorPins);
+                move(direction, &motorPins);
                 delay(1000);
             }
         }
         else if (cmd == '2')
         {
             char path2[] = {'F', 'R', 'R', 'F', 'L', 'L', 'F', 'R', 'R', 'S'};
-            for (int i = 0; i < sizeof(path2); i++)
+            for (char direction : path2)
             {
-                move(path2[i], &motorPins);
+                move(direction, &motorPins);
                 delay(1000);
             }
         }
         else if (cmd == '3')
         {
             char path3[] = {'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'S'};
-            for (int i = 0; i < sizeof(path3); i++)
+            for (char direction : path3)
             {
-                move(path3[i], &motorPins);
+                move(direction, &motorPins);
                 delay(1000);
             }
         }
         else if (cmd == '4')
         {
             char path4[] = {'R', 'R', 'R', 'R', 'L', 'L', 'L', 'L', 'S'};
-            for (int i = 0; i < sizeof(path4); i++)
+            for (char direction : path4)
             {
-                move(path4[i], &motorPins);
+                move(direction, &motorPins);
                 delay(1000);
             }
         }
@@ -83,23 +108,4 @@ void loop()
             move(cmd, &motorPins);
         }
     }
-
-    distance = readUltrasonicDistance(&sensorPins);
-
-    if (distance <= 25.00)
-    {
-        move('S', &motorPins);
-        delay(500);
-    }
-    else if (distance > 25.00 && distance <= 50.00)
-    {
-        move('B', &motorPins);
-        delay(500);
-    }
-    else
-    {
-        move(cmd, &motorPins);
-    }
-
-    delay(100);
 }
