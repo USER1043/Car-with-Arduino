@@ -18,6 +18,7 @@ class TestSerial {
 public:
     void begin(unsigned long baud);
     int available();
+    int availableForWrite();
     int read();
     void println(char byte);
 };

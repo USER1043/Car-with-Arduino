@@ -2,110 +2,108 @@
 #include "motor_control.h"
 #include "sensor.h"
 
-// Global instances of structs
-MotorPins motorPins;
-SensorPins sensorPins;
-
 constexpr float kObstacleDistanceCm = 50.0f;
 constexpr unsigned long kRangeIntervalMs = 60;
+constexpr unsigned long kRouteStepMs = 1000;
+const char *const kRoutes[] = {"FRFRFRF", "FRRFLLFRR", "RRRRRRRR", "RRRRLLLL"};
 
-char cmd = 'S';
+MotorPins motorPins;
+SensorPins sensorPins;
 bool frontBlocked = true;
 unsigned long lastRangeMs;
+char activeDirection = 'S';
+const char *nextRouteStep = nullptr;
+unsigned long lastRouteStepMs;
 
-void setup()
-{
-    // Initialize motor pins
+static void applyDirection(char direction) {
+    if (direction != activeDirection) {
+        move(direction, &motorPins);
+        activeDirection = direction;
+    }
+}
+
+static void stopCar() {
+    nextRouteStep = nullptr;
+    applyDirection('S');
+}
+
+static void updateRange() {
+    const unsigned long now = millis();
+    if (now - lastRangeMs < kRangeIntervalMs) {
+        return;
+    }
+
+    lastRangeMs = now;
+    // pulseIn returns zero when no echo arrives.
+    frontBlocked = readUltrasonicDistance(&sensorPins) <= kObstacleDistanceCm;
+    if (frontBlocked && (nextRouteStep || activeDirection != 'B')) {
+        stopCar();
+    }
+}
+
+static void readCommand() {
+    if (Serial.available() == 0) {
+        return;
+    }
+
+    const char incoming = Serial.read();
+    if (Serial.availableForWrite() >= 3) {
+        Serial.println(incoming);
+    }
+
+    if (incoming == 'S') {
+        stopCar();
+    } else if (frontBlocked && incoming != 'B') {
+        return;
+    } else if (incoming >= '1' && incoming <= '4') {
+        nextRouteStep = kRoutes[incoming - '1'];
+        lastRouteStepMs = millis() - kRouteStepMs;
+    } else if (incoming == 'F' || incoming == 'B' || incoming == 'L' || incoming == 'R') {
+        nextRouteStep = nullptr;
+        applyDirection(incoming);
+    }
+}
+
+static void advanceRoute() {
+    const unsigned long now = millis();
+    if (!nextRouteStep || now - lastRouteStepMs < kRouteStepMs) {
+        return;
+    }
+
+    const char direction = *nextRouteStep++;
+    lastRouteStepMs = now;
+    if (direction == '\0') {
+        stopCar();
+    } else {
+        applyDirection(direction);
+    }
+}
+
+void setup() {
     motorPins.leftForward = 12;
     motorPins.leftReverse = 13;
     motorPins.rightForward = 10;
     motorPins.rightReverse = 11;
-
-    // Initialize sensor pins
     sensorPins.trig = 2;
     sensorPins.echo = 3;
 
-    // Set pin modes for motor control
     pinMode(motorPins.leftForward, OUTPUT);
     pinMode(motorPins.leftReverse, OUTPUT);
     pinMode(motorPins.rightForward, OUTPUT);
     pinMode(motorPins.rightReverse, OUTPUT);
-
-    // Initialize sensor pins
     pinMode(sensorPins.trig, OUTPUT);
     pinMode(sensorPins.echo, INPUT);
 
     move('S', &motorPins);
-    cmd = 'S';
+    activeDirection = 'S';
+    nextRouteStep = nullptr;
     frontBlocked = true;
     lastRangeMs = millis() - kRangeIntervalMs;
-    Serial.begin(9600); // Initialize serial communication
+    Serial.begin(9600);
 }
 
-void loop()
-{
-    const unsigned long now = millis();
-    if (now - lastRangeMs >= kRangeIntervalMs)
-    {
-        lastRangeMs = now;
-        // pulseIn returns zero when no echo arrives.
-        frontBlocked = readUltrasonicDistance(&sensorPins) <= kObstacleDistanceCm;
-        if (frontBlocked && cmd != 'B')
-        {
-            cmd = 'S';
-            move(cmd, &motorPins);
-        }
-    }
-
-    if (Serial.available() > 0)
-    {
-        const char incoming = Serial.read();
-        Serial.println(incoming);
-        if (frontBlocked && incoming != 'S' && incoming != 'B')
-        {
-            return;
-        }
-        cmd = incoming;
-
-        if (cmd == '1')
-        {
-            char path1[] = {'F', 'R', 'F', 'R', 'F', 'R', 'F', 'S'};
-            for (char direction : path1)
-            {
-                move(direction, &motorPins);
-                delay(1000);
-            }
-        }
-        else if (cmd == '2')
-        {
-            char path2[] = {'F', 'R', 'R', 'F', 'L', 'L', 'F', 'R', 'R', 'S'};
-            for (char direction : path2)
-            {
-                move(direction, &motorPins);
-                delay(1000);
-            }
-        }
-        else if (cmd == '3')
-        {
-            char path3[] = {'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'S'};
-            for (char direction : path3)
-            {
-                move(direction, &motorPins);
-                delay(1000);
-            }
-        }
-        else if (cmd == '4')
-        {
-            char path4[] = {'R', 'R', 'R', 'R', 'L', 'L', 'L', 'L', 'S'};
-            for (char direction : path4)
-            {
-                move(direction, &motorPins);
-                delay(1000);
-            }
-        }
-        else
-        {
-            move(cmd, &motorPins);
-        }
-    }
+void loop() {
+    updateRange();
+    readCommand();
+    advanceRoute();
 }

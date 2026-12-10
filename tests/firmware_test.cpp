@@ -76,12 +76,62 @@ void noEchoBlocksForwardAndBoundsWaiting() {
     send('B');
     expect(levels[13] == HIGH && levels[11] == HIGH, "explicit reverse can back away");
 }
+
+void routeCanBeStoppedBetweenSteps() {
+    resetHardware(8000);
+    send('1');
+    expect(nowMs == 0 && levels[12] == HIGH && levels[10] == HIGH,
+           "a preset starts its first step without sleeping");
+
+    nowMs = 999;
+    loop();
+    expect(levels[12] == HIGH && levels[10] == HIGH, "the first step runs for one second");
+    nowMs = 1000;
+    loop();
+    expect(levels[12] == LOW && levels[10] == HIGH, "the next step turns right");
+
+    send('S');
+    expect(stopped(), "stop interrupts an active preset immediately");
+    nowMs = 2000;
+    loop();
+    expect(stopped(), "a stopped preset does not advance later");
+}
+
+void routeAbortsForObstacle() {
+    resetHardware(8000);
+    send('4');
+    expect(levels[10] == HIGH, "a clear front allows a preset");
+
+    echoUs = 2000;
+    nowMs = 60;
+    loop();
+    expect(stopped(), "an obstacle interrupts a preset during a step");
+
+    echoUs = 8000;
+    nowMs = 1060;
+    loop();
+    expect(stopped(), "the interrupted preset stays cancelled when clear");
+}
+
+void presetFinishesAtTheLastStep() {
+    resetHardware(8000);
+    send('3');
+    for (unsigned long time = 1000; time < 8000; time += 1000) {
+        nowMs = time;
+        loop();
+        expect(levels[10] == HIGH, "a repeated turn continues through the preset");
+    }
+    nowMs = 8000;
+    loop();
+    expect(stopped(), "the preset stops when its final motion step elapses");
+}
 } // namespace
 
 TestSerial Serial;
 
 void TestSerial::begin(unsigned long) {}
 int TestSerial::available() { return static_cast<int>(received.size()); }
+int TestSerial::availableForWrite() { return 64; }
 int TestSerial::read() {
     if (received.empty()) {
         return -1;
@@ -111,6 +161,9 @@ int main() {
     idleAndStopStayStillNearAnObstacle();
     blockedDriveRequiresAFreshCommand();
     noEchoBlocksForwardAndBoundsWaiting();
+    routeCanBeStoppedBetweenSteps();
+    routeAbortsForObstacle();
+    presetFinishesAtTheLastStep();
     if (failures == 0) {
         std::cout << "Firmware checks passed\n";
     }
