@@ -5,6 +5,7 @@
 constexpr float kObstacleDistanceCm = 50.0f;
 constexpr unsigned long kRangeIntervalMs = 60;
 constexpr unsigned long kRouteStepMs = 1000;
+constexpr unsigned long kManualCommandTimeoutMs = 750;
 const char *const kRoutes[] = {"FRFRFRF", "FRRFLLFRR", "RRRRRRRR", "RRRRLLLL"};
 
 MotorPins motorPins;
@@ -14,6 +15,7 @@ unsigned long lastRangeMs;
 char activeDirection = 'S';
 const char *nextRouteStep = nullptr;
 unsigned long lastRouteStepMs;
+unsigned long lastManualCommandMs;
 
 static void applyDirection(char direction) {
     if (direction != activeDirection) {
@@ -60,6 +62,7 @@ static void readCommand() {
         lastRouteStepMs = millis() - kRouteStepMs;
     } else if (incoming == 'F' || incoming == 'B' || incoming == 'L' || incoming == 'R') {
         nextRouteStep = nullptr;
+        lastManualCommandMs = millis();
         applyDirection(incoming);
     }
 }
@@ -106,4 +109,8 @@ void loop() {
     updateRange();
     readCommand();
     advanceRoute();
+    if (!nextRouteStep && activeDirection != 'S' &&
+        millis() - lastManualCommandMs >= kManualCommandTimeoutMs) {
+        stopCar();
+    }
 }

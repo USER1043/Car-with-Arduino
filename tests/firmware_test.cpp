@@ -1,6 +1,7 @@
 #include <array>
 #include <deque>
 #include <iostream>
+#include <limits>
 
 #include "../CarWithArduino/CarWithArduino.ino"
 
@@ -125,6 +126,35 @@ void presetFinishesAtTheLastStep() {
     loop();
     expect(stopped(), "the preset stops when its final motion step elapses");
 }
+
+void manualDriveExpiresWithoutCommands() {
+    resetHardware(8000);
+    send('F');
+    nowMs = 749;
+    send('\n');
+    expect(levels[12] == HIGH && levels[10] == HIGH, "manual drive continues before timeout");
+
+    nowMs = 750;
+    send('?');
+    expect(stopped(), "line endings and unknown bytes cannot refresh manual drive");
+}
+
+void manualCommandRefreshWorksAcrossClockRollover() {
+    resetHardware(8000);
+    const unsigned long started = std::numeric_limits<unsigned long>::max() - 200;
+    nowMs = started;
+    send('B');
+    nowMs = started + 500;
+    send('B');
+
+    nowMs = started + 1249;
+    loop();
+    expect(levels[13] == HIGH && levels[11] == HIGH, "another drive command refreshes the timeout");
+
+    nowMs = started + 1250;
+    loop();
+    expect(stopped(), "manual drive expires after the clock wraps");
+}
 } // namespace
 
 TestSerial Serial;
@@ -164,6 +194,8 @@ int main() {
     routeCanBeStoppedBetweenSteps();
     routeAbortsForObstacle();
     presetFinishesAtTheLastStep();
+    manualDriveExpiresWithoutCommands();
+    manualCommandRefreshWorksAcrossClockRollover();
     if (failures == 0) {
         std::cout << "Firmware checks passed\n";
     }
